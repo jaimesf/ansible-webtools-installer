@@ -1,0 +1,11 @@
+---
+# Service used to discover the public IP of the server.
+checkdomains_ip_url: "https://ipinfo.io/ip"
+
+# DNS server used to resolve the domains.
+checkdomains_dns_server: "8.8.8.8"
+
+# Domains that must resolve to the public IP of this server.
+checkdomains_hosts: >-
+  {{ ([root_domain] if install_root | bool else [])
+     + (webtools_active_services | map(attribute='domain') | list) }}

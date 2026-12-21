@@ -1,0 +1,13 @@
+---
+- name: Remove the test certificates
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - cert_dirs.yml
+  tasks:
+    - name: Remove the generated PEM files
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/../../{{ item.0 }}/{{ item.1 }}.pem"
+        state: absent
+      loop: "{{ cert_dirs | product(['cert', 'chain', 'privkey']) | list }}"

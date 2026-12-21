@@ -1,0 +1,32 @@
+---
+# Renders every role in a Debian container without starting any Docker
+# container (webtools_manage_containers: false) and checks the generated files.
+dependency:
+  name: shell
+  command: ansible-galaxy collection install -r requirements.yml
+driver:
+  name: docker
+platforms:
+  - name: webtools-debian12
+    image: geerlingguy/docker-debian12-ansible:latest
+    pre_build_image: true
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    command: ""
+provisioner:
+  name: ansible
+  ansible_args:
+    - -e
+    - "@${MOLECULE_SCENARIO_DIRECTORY}/test_vars.yml"
+  inventory:
+    links:
+      group_vars: ../../group_vars
+  playbooks:
+    prepare: prepare.yml
+    converge: converge.yml
+    verify: verify.yml
+    cleanup: cleanup.yml
+verifier:
+  name: ansible

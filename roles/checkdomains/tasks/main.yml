@@ -1,0 +1,56 @@
+---
+- name: Check that the DNS records point to this server
+  when: public_server | bool
+  block:
+    - name: Get the public IP of the server
+      ansible.builtin.uri:
+        url: "{{ checkdomains_ip_url }}"
+        return_content: true
+      register: checkdomains_ip_response
+      until: checkdomains_ip_response.status == 200
+      retries: 3
+      delay: 5
+      check_mode: false
+      changed_when: false
+
+    - name: Store the public IP
+      ansible.builtin.set_fact:
+        public_ip: "{{ checkdomains_ip_response.content | trim }}"
+
+    - name: Show the public IP
+      ansible.builtin.debug:
+        msg: "Public IP {{ public_ip }}"
+
+    - name: Resolve the A record of every domain
+      ansible.builtin.command: "dig +short +time=3 +tries=2 A {{ item }} @{{ checkdomains_dns_server }}"
+      loop: "{{ checkdomains_hosts }}"
+      register: checkdomains_dig
+      changed_when: false
+      check_mode: false
+
+    - name: Check every domain resolves to the public IP
+      ansible.builtin.assert:
+        that: public_ip in item.stdout_lines
+        success_msg: "{{ item.item }} -> {{ public_ip }}"
+        fail_msg: >-
+          Public IP ({{ public_ip }}) is not in the A records of {{ item.item }}
+          (got: {{ item.stdout_lines | join(', ') | default('nothing', true) }}).
+      loop: "{{ checkdomains_dig.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Check the MX record of the e-mail domain
+      when: "'email' in (webtools_active_services | map(attribute='name') | list)"
+      block:
+        - name: Resolve the MX record
+          ansible.builtin.command: "dig +short +time=3 +tries=2 MX {{ root_domain }} @{{ checkdomains_dns_server }}"
+          register: checkdomains_mx
+          changed_when: false
+          check_mode: false
+
+        - name: Check the MX record points to the mail domain
+          ansible.builtin.assert:
+            that: ("10 " ~ mail_domain ~ ".") in checkdomains_mx.stdout_lines
+            fail_msg: >-
+              MX of {{ root_domain }} must be "10 {{ mail_domain }}."
+              (got: {{ checkdomains_mx.stdout_lines | join(', ') | default('nothing', true) }}).

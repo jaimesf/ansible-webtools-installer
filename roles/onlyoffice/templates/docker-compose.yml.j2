@@ -1,18 +1,16 @@
-version: '3' 
-
 services:
   onlyoffice:
-    image: onlyoffice/documentserver:latest
+    image: {{ onlyoffice_image }}
     container_name: onlyoffice
-    hostname: {{onlyoffice_domain}}
+    hostname: {{ onlyoffice_domain }}
     restart: unless-stopped
     environment:
       - ONLYOFFICE_HTTPS_HSTS_ENABLED=true
       - SSL_VERIFY_CLIENT=false
     volumes:
       - /etc/localtime:/etc/localtime:ro
+
 networks:
   default:
-    external:
-      name: proxy_network
-
+    name: proxy_network
+    external: true

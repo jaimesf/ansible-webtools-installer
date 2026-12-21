@@ -1,7 +1,8 @@
-version: '3'
+# proxy_stage "bootstrap": certbot has no renewal loop (the helper script runs it).
+# proxy_stage "final": certbot renews certificates every 12 hours.
 services:
   nginx:
-    image: nginx:1.15-alpine
+    image: {{ proxy_nginx_image }}
     container_name: nginx
     restart: unless-stopped
     ports:
@@ -13,16 +14,24 @@ services:
       - ./data/certbot/conf:/etc/letsencrypt
       - ./data/certbot/www:/var/www/certbot
     command: "/bin/sh -c 'while :; do sleep 6h & wait $${!}; nginx -s reload; done & nginx -g \"daemon off;\"'"
+{% if public_server | bool %}
   certbot:
-    image: certbot/certbot
+    image: {{ proxy_certbot_image }}
     container_name: certbot
+{% if proxy_stage == 'final' %}
     restart: unless-stopped
+{% else %}
+    restart: "no"
+{% endif %}
     volumes:
       - ./data/certbot/conf:/etc/letsencrypt
       - ./data/certbot/www:/var/www/certbot
+{% if proxy_stage == 'final' %}
     entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew; sleep 12h & wait $${!}; done;'"
+{% endif %}
+{% endif %}
 
 networks:
   default:
-    external:
-      name: proxy_network
+    name: proxy_network
+    external: true

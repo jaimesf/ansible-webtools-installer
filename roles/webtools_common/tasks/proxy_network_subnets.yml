@@ -1,0 +1,16 @@
+---
+# Sets webtools_proxy_subnets: the subnets of proxy_network, which is where the
+# nginx proxy connects from. Used as "trusted proxies" by GitLab and Nextcloud.
+# Docker's own address pools are used when containers are not managed.
+- name: Inspect the proxy network
+  community.docker.docker_network_info:
+    name: proxy_network
+  register: webtools_proxy_network
+  when: webtools_manage_containers | bool
+
+- name: Set the proxy subnets
+  ansible.builtin.set_fact:
+    webtools_proxy_subnets: >-
+      {{ (webtools_proxy_network.network.IPAM.Config | map(attribute='Subnet') | list)
+         if (webtools_manage_containers | bool and webtools_proxy_network.exists | default(false))
+         else ['172.16.0.0/12'] }}

@@ -1,33 +1,30 @@
-version: '3' 
-
 services:
   gitlab:
-    image: 'gitlab/gitlab-ce:latest'
+    image: {{ gitlab_image }}
     container_name: gitlab
     restart: unless-stopped
-    hostname: {{gitlab_domain}}
+    hostname: {{ gitlab_domain }}
+    shm_size: {{ gitlab_shm_size }}
     environment:
       GITLAB_OMNIBUS_CONFIG: |
-        external_url 'https://{{gitlab_domain}}'
-        gitlab_rails['gitlab_shell_ssh_port'] = 8022
-        nginx['listen_https'] = false
-        nginx['listen_port'] = 80
-        nginx['proxy_set_headers'] = {
-          "X-Forwarded-Proto" => "http"
-        }
-        nginx['real_ip_trusted_addresses'] = [ '172.17.0.1', '127.0.0.1']
-        nginx['real_ip_header'] = 'X-Forwarded-For'
-        nginx['real_ip_recursive'] = 'on'
-        # Add any other gitlab.rb configuration here, each on its own line
+        external_url 'https://{{ gitlab_domain }}'
+        gitlab_rails['gitlab_shell_ssh_port'] = {{ gitlab_ssh_port }}
+        # TLS is terminated by the nginx proxy. The proxy headers are derived
+        # from external_url (X-Forwarded-Proto: https, X-Forwarded-Ssl: on).
+        gitlab_rails['nginx']['listen_https'] = false
+        gitlab_rails['nginx']['listen_port'] = 80
+        gitlab_rails['nginx']['real_ip_trusted_addresses'] = {{ ((gitlab_trusted_proxies + webtools_proxy_subnets) | unique) | to_json }}
+        gitlab_rails['nginx']['real_ip_header'] = 'X-Forwarded-For'
+        gitlab_rails['nginx']['real_ip_recursive'] = 'on'
     ports:
-      - '8022:22'
+      - '{{ gitlab_ssh_port }}:22'
     volumes:
-      - {{directory_volumes_devtools}}/gitlab/config:/etc/gitlab
-      - {{directory_volumes_devtools}}/gitlab/logs:/var/log/gitlab
-      - {{directory_volumes_devtools}}/gitlab/data:/var/opt/gitlab
+      - {{ directory_volumes_devtools }}/gitlab/config:/etc/gitlab
+      - {{ directory_volumes_devtools }}/gitlab/logs:/var/log/gitlab
+      - {{ directory_volumes_devtools }}/gitlab/data:/var/opt/gitlab
       - /etc/localtime:/etc/localtime:ro
 
 networks:
   default:
-    external:
-      name: proxy_network
+    name: proxy_network
+    external: true

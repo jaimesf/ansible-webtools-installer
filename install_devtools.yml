@@ -1,15 +1,22 @@
 ---
-- hosts: all
+- name: Install the development tools
+  hosts: all
+  force_handlers: true
   vars_files:
     - global_vars.yml
+  vars:
+    webtools_scope: devtools
   roles:
+    - role: firewall
+      when: firewall_enabled | bool
     - role: checkdocker
-    - role: checkdomainsdevtools
+      when: webtools_manage_containers | bool
+    - role: checkdomains
     - role: proxy
-    - role: proxydevtools
+    - role: proxyvhosts
     - role: gitlab
     - role: jenkins
     - role: nexus
     - role: sonar
     - role: showadminpasswords
-
+    - role: backup

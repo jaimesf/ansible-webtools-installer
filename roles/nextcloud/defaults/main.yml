@@ -1,0 +1,12 @@
+---
+initial_nextcloud_admin_password: changemenow
+
+# Nextcloud does not allow skipping major versions: bump one major at a time.
+nextcloud_image: "nextcloud:35-apache"
+# Supported MariaDB versions: 10.11, 11.4, 11.8, 12.3, 13.2
+nextcloud_mariadb_image: "mariadb:11.8"
+nextcloud_redis_image: "redis:8.6-alpine"
+
+# Extra trusted proxies. The subnet of proxy_network is always added.
+nextcloud_trusted_proxies:
+  - 127.0.0.1

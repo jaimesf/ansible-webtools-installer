@@ -1,8 +1,7 @@
-FROM jenkins/jenkins:lts
+ARG JENKINS_BASE_IMAGE=jenkins/jenkins:lts-jdk21
+FROM ${JENKINS_BASE_IMAGE}
 USER root
-RUN apt-get update && apt-get install -y software-properties-common
-RUN add-apt-repository 'deb http://ppa.launchpad.net/ansible/ansible/ubuntu trusty main'
-RUN apt-key adv --keyserver keyserver.ubuntu.com --recv-keys 93C4A3FD7BB9C367
-RUN apt-get update && apt-get install -y build-essential ansible
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential ansible \
+ && rm -rf /var/lib/apt/lists/*
 USER jenkins
-

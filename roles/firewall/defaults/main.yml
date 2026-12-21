@@ -1,0 +1,11 @@
+---
+firewall_ssh_port: "{{ ansible_port | default(22) }}"
+firewall_extra_tcp_ports: []
+firewall_active_names: "{{ webtools_active_services | map(attribute='name') | list }}"
+firewall_tcp_ports: >-
+  {{ [firewall_ssh_port | int, 80, 443]
+     + ([25, 110, 143, 465, 587, 993, 995] if 'email' in firewall_active_names else [])
+     + ([636] if 'ldap' in firewall_active_names else [])
+     + ([gitlab_ssh_port | default(8022)] if 'gitlab' in firewall_active_names else [])
+     + ([50000] if 'jenkins' in firewall_active_names and (jenkins_agent_port_published | default(true) | bool) else [])
+     + (firewall_extra_tcp_ports | map('int') | list) }}

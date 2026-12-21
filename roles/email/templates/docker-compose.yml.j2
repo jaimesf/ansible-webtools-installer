@@ -1,8 +1,6 @@
-version: '3' 
-
 services:
   email:
-    image: analogic/poste.io
+    image: {{ email_image }}
     container_name: email
     volumes:
       - /etc/localtime:/etc/localtime:ro
@@ -25,6 +23,6 @@ services:
 
 networks:
   default:
-    external:
-      name: proxy_network
+    name: proxy_network
+    external: true
 

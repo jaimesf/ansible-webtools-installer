@@ -1,0 +1,44 @@
+---
+# Service catalog shared by the generic roles (checkdomains, proxyvhosts, backup)
+# and by update.yml. Add a service here to get DNS checks, certificates and a
+# virtual host for it.
+#
+#   name         Service name; also its directory name under the scripts dir
+#   group        cloud | devtools
+#   domain       Public host name
+#   enabled      Whether install_<service> is set
+#   certs_dir    Directory under roles/proxyvhosts/files with manual certs
+#   cert_layout  live (certbot live/<domain>/cert.pem) or
+#                archive (archive/<domain>/cert1.pem, used by OpenLDAP)
+
+# Remote user that owns the deployed files (also works with SSH keys).
+webtools_owner: "{{ ansible_user_id }}"
+
+# Which services a playbook handles: cloud, devtools or all.
+webtools_scope: all
+
+webtools_services:
+  - { name: nextcloud, group: cloud, domain: "{{ cloud_domain }}", enabled: "{{ install_nextcloud | bool }}", certs_dir: cloud_certs, cert_layout: live }
+  - { name: email, group: cloud, domain: "{{ mail_domain }}", enabled: "{{ install_email | bool }}", certs_dir: mail_certs, cert_layout: live }
+  - { name: ldap, group: cloud, domain: "{{ ldap_domain }}", enabled: "{{ install_ldap | bool }}", certs_dir: ldap_certs, cert_layout: archive }
+  - { name: collabora, group: cloud, domain: "{{ collabora_domain }}", enabled: "{{ install_collabora | bool }}", certs_dir: collabora_certs, cert_layout: live }
+  - { name: onlyoffice, group: cloud, domain: "{{ onlyoffice_domain }}", enabled: "{{ install_onlyoffice | bool }}", certs_dir: onlyoffice_certs, cert_layout: live }
+  - { name: gitlab, group: devtools, domain: "{{ gitlab_domain }}", enabled: "{{ install_gitlab | bool }}", certs_dir: gitlab_certs, cert_layout: live }
+  - { name: jenkins, group: devtools, domain: "{{ jenkins_domain }}", enabled: "{{ install_jenkins | bool }}", certs_dir: jenkins_certs, cert_layout: live }
+  - { name: nexus, group: devtools, domain: "{{ nexus_domain }}", enabled: "{{ install_nexus | bool }}", certs_dir: nexus_certs, cert_layout: live }
+  - { name: sonar, group: devtools, domain: "{{ sonar_domain }}", enabled: "{{ install_sonar | bool }}", certs_dir: sonar_certs, cert_layout: live }
+
+webtools_active_services: >-
+  {{ webtools_services
+     | selectattr('enabled')
+     | selectattr('group', 'in', (['cloud', 'devtools'] if webtools_scope == 'all' else [webtools_scope]))
+     | list }}
+
+# Directory with the docker-compose.yml of each group.
+webtools_scripts_dirs:
+  cloud: "{{ directory_scripts_cloud }}"
+  devtools: "{{ directory_scripts_devtools }}"
+
+# docker compose pull/build policy. update.yml sets both to "always".
+webtools_pull_policy: policy
+webtools_build_policy: policy

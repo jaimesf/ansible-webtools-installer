@@ -1,0 +1,6 @@
+---
+# This role only holds shared task files (deploy_service.yml, wait_container.yml).
+# They are included by path from the service roles so that templates/ and
+# files/ are resolved in the calling role.
+- name: Nothing to do
+  ansible.builtin.meta: noop

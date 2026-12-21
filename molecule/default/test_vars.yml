@@ -1,0 +1,8 @@
+---
+public_server: false
+webtools_manage_containers: false
+firewall_enabled: false
+backup_cron_enabled: true
+backup_stop_containers: true
+root_domain: example.test
+email_certbot: admin@example.test

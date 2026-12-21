@@ -1,0 +1,10 @@
+---
+# Certificates (manual or Let's Encrypt) for every enabled service of the
+# current scope. The final HTTPS virtual host of each service is published by
+# the service role itself.
+- name: Prepare the certificate of every service
+  ansible.builtin.include_tasks: service_cert.yml
+  loop: "{{ webtools_active_services }}"
+  loop_control:
+    loop_var: svc
+    label: "{{ svc.name }}"

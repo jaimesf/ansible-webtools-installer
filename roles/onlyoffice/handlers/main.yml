@@ -1,0 +1,6 @@
+---
+- name: Restart onlyoffice
+  community.docker.docker_compose_v2:
+    project_src: "{{ directory_scripts_cloud }}/onlyoffice"
+    state: restarted
+  when: webtools_manage_containers | bool

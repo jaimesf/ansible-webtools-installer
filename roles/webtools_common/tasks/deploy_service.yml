@@ -1,0 +1,67 @@
+---
+# Deploy one docker-compose service. Included from a service role with:
+#
+#   - ansible.builtin.include_tasks: "{{ role_path }}/../webtools_common/tasks/deploy_service.yml"
+#     vars: { svc_name: ..., svc_scripts_dir: ..., svc_dirs: [...] }
+#
+# Inputs
+#   svc_name         service name (dir under svc_scripts_dir, vhost name)
+#   svc_scripts_dir  parent directory of the compose project
+#   svc_dirs         extra directories; strings or {path, mode, owner, group}
+#   svc_templates    extra templates [{src, dest?, mode?}] for the project dir
+#   svc_files        extra files [{src, dest?, mode?}] for the project dir
+#   svc_vhost        publish templates/<svc_name>.conf.j2 in nginx (default true)
+- name: "Create directories - {{ svc_name }}"
+  ansible.builtin.file:
+    path: "{{ item.path | default(item) }}"
+    state: directory
+    mode: "{{ item.mode | default('0755') }}"
+    owner: "{{ item.owner | default(webtools_owner) }}"
+    group: "{{ item.group | default(item.owner | default(webtools_owner)) }}"
+  loop: "{{ [svc_scripts_dir ~ '/' ~ svc_name] + (svc_dirs | default([])) }}"
+  become: true
+
+- name: "Upload docker-compose.yml - {{ svc_name }}"
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ svc_scripts_dir }}/{{ svc_name }}/docker-compose.yml"
+    owner: "{{ webtools_owner }}"
+    group: "{{ webtools_owner }}"
+    mode: "0644"
+
+- name: "Upload extra templates - {{ svc_name }}"
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ svc_scripts_dir }}/{{ svc_name }}/{{ item.dest | default(item.src | regex_replace('\\.j2$', '')) }}"
+    owner: "{{ webtools_owner }}"
+    group: "{{ webtools_owner }}"
+    mode: "{{ item.mode | default('0644') }}"
+  loop: "{{ svc_templates | default([]) }}"
+
+- name: "Upload extra files - {{ svc_name }}"
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ svc_scripts_dir }}/{{ svc_name }}/{{ item.dest | default(item.src | basename) }}"
+    owner: "{{ webtools_owner }}"
+    group: "{{ webtools_owner }}"
+    mode: "{{ item.mode | default('0644') }}"
+  loop: "{{ svc_files | default([]) }}"
+
+- name: "Start containers - {{ svc_name }}"
+  community.docker.docker_compose_v2:
+    project_src: "{{ svc_scripts_dir }}/{{ svc_name }}"
+    state: present
+    remove_orphans: true
+    build: "{{ webtools_build_policy }}"
+    pull: "{{ webtools_pull_policy }}"
+  when: webtools_manage_containers | bool
+
+- name: "Publish nginx virtual host - {{ svc_name }}"
+  ansible.builtin.template:
+    src: "{{ svc_name }}.conf.j2"
+    dest: "{{ directory_deploy_proxy }}/data/nginx/{{ svc_name }}.conf"
+    owner: "{{ webtools_owner }}"
+    group: "{{ webtools_owner }}"
+    mode: "0644"
+  when: svc_vhost | default(true) | bool
+  notify: Reload nginx

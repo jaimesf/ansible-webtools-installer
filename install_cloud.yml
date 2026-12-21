@@ -1,15 +1,22 @@
 ---
-- hosts: all
+- name: Install the cloud tools
+  hosts: all
+  force_handlers: true
   vars_files:
     - global_vars.yml
+  vars:
+    webtools_scope: cloud
   roles:
+    - role: firewall
+      when: firewall_enabled | bool
     - role: checkdocker
-    - role: checkdomainscloud
+      when: webtools_manage_containers | bool
+    - role: checkdomains
     - role: proxy
-    - role: proxycloud
+    - role: proxyvhosts
     - role: openldap
     - role: email
     - role: collabora
     - role: onlyoffice
     - role: nextcloud
-
+    - role: backup

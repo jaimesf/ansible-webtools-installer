@@ -1,0 +1,4 @@
+---
+jenkins_base_image: "jenkins/jenkins:2.580.3-lts-jdk21"
+# Publish the port used by inbound agents (JNLP). Set to False if you do not use them.
+jenkins_agent_port_published: true

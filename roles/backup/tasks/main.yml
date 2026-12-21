@@ -1,0 +1,44 @@
+---
+- name: Create the backup directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+    owner: root
+    group: root
+  loop:
+    - "{{ backup_directory }}"
+    - "{{ backup_script_dir }}"
+  become: true
+
+- name: Install rsync
+  ansible.builtin.apt:
+    name: rsync
+    cache_valid_time: 3600
+  become: true
+  when: backup_rsync_target | length > 0
+
+- name: Upload the backup script
+  ansible.builtin.template:
+    src: webtools-backup.sh.j2
+    dest: "{{ backup_script_dir }}/webtools-backup.sh"
+    owner: root
+    group: root
+    mode: "0700"
+  become: true
+
+- name: Schedule the daily backup
+  ansible.builtin.cron:
+    name: webtools backup
+    minute: "{{ backup_cron_minute }}"
+    hour: "{{ backup_cron_hour }}"
+    job: "{{ backup_script_dir }}/webtools-backup.sh >> /var/log/webtools-backup.log 2>&1"
+    user: root
+    state: "{{ 'present' if backup_cron_enabled | default(false) | bool else 'absent' }}"
+  become: true
+
+- name: Run the backup now
+  ansible.builtin.command: "{{ backup_script_dir }}/webtools-backup.sh"
+  become: true
+  changed_when: true
+  when: backup_run_now | bool and webtools_manage_containers | bool

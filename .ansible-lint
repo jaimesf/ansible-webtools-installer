@@ -1,0 +1,15 @@
+---
+profile: production
+exclude_paths:
+  - .git/
+  - .idea/
+  - .github/
+  - molecule/
+  - roles/webtools_common/tasks/main.yml
+skip_list:
+  # initial_*_password / secret_* are public variable names documented in the README
+  - var-naming[no-role-prefix]
+  # {{ role_path }}/../webtools_common/... is how the shared task files are included
+  - 'no-relative-paths'
+warn_list:
+  - role-name

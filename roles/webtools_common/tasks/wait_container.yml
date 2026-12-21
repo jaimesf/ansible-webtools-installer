@@ -1,0 +1,17 @@
+---
+# Wait until a container is running (and healthy when it has a healthcheck).
+#   wait_container          container name
+#   wait_container_retries  default 60
+#   wait_container_delay    default 5 (seconds)
+- name: "Wait for container {{ wait_container }}"
+  community.docker.docker_container_info:
+    name: "{{ wait_container }}"
+  register: wait_container_info
+  until:
+    - wait_container_info.exists | default(false)
+    - wait_container_info.container.State.Running | default(false)
+    - (wait_container_info.container.State.Health is not defined) or
+      (wait_container_info.container.State.Health.Status == 'healthy')
+  retries: "{{ wait_container_retries | default(60) }}"
+  delay: "{{ wait_container_delay | default(5) }}"
+  changed_when: false

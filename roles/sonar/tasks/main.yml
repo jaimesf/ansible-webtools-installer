@@ -1,80 +1,40 @@
 ---
-- name: Create Sonar dirs
-  file:
-    path: "{{item}}"
-    state: directory
-    mode: '0777'
-    recurse: yes
-    owner: "{{ansible_ssh_user}}"
-    group: "{{ansible_ssh_user}}"
-  with_items:
-    - "{{directory_scripts_devtools}}/sonar"
-    - "{{directory_volumes_devtools}}/sonar/extensions"
-    - "{{directory_volumes_devtools}}/sonar/logs"
-    - "{{directory_volumes_devtools}}/sonar/data"
-    - "{{directory_volumes_devtools}}/sonar/postgres"
-  become: yes
-  when: install_sonar
+- name: Prepare the host for SonarQube
+  when: install_sonar | bool and webtools_manage_containers | bool
+  become: true
+  block:
+    - name: Set the kernel parameters required by Elasticsearch
+      ansible.posix.sysctl:
+        name: "{{ item.name }}"
+        value: "{{ item.value }}"
+        sysctl_file: /etc/sysctl.d/99-sonarqube.conf
+        state: present
+        reload: true
+      loop:
+        - { name: vm.max_map_count, value: "{{ sonar_vm_max_map_count }}" }
+        - { name: fs.file-max, value: "{{ sonar_fs_file_max }}" }
 
-- name: Upload updateSonar.sh
-  template:
-    src: "templates/updateSonar.sh.j2"
-    dest: "{{directory_scripts_devtools}}/sonar/updateSonar.sh"
-    owner: "{{ansible_ssh_user}}"
-    group: "{{ansible_ssh_user}}"
-    mode: '0755'
-  when: install_sonar
+    - name: Set the user limits
+      community.general.pam_limits:
+        domain: "{{ item.0 }}"
+        limit_type: "{{ item.1.type }}"
+        limit_item: "{{ item.1.item }}"
+        value: "{{ item.1.value }}"
+        dest: /etc/security/limits.d/99-sonarqube.conf
+      loop: "{{ ['*', 'root'] | product(sonar_limits) | list }}"
+      loop_control:
+        label: "{{ item.0 }} {{ item.1.type }} {{ item.1.item }}"
 
-- name: Upload docker-compose sonar
-  template:
-    src: "templates/docker-compose.yml.j2"
-    dest: "{{directory_scripts_devtools}}/sonar/docker-compose.yml"
-    owner: "{{ansible_ssh_user}}"
-    group: "{{ansible_ssh_user}}"
-    mode: '0644'
-  when: install_sonar
-
-- name: Upload addVariablesConfig.sh
-  template:
-    src: "templates/addVariablesConfig.sh.j2"
-    dest: "{{directory_scripts_devtools}}/sonar/addVariablesConfig.sh"
-    owner: "{{ansible_ssh_user}}"
-    group: "{{ansible_ssh_user}}"
-    mode: 'u=rwx,g=rx,o=rx'
-  when:  install_sonar
-
-- name: Execute addVariablesConfig.sh
-  command: chdir="{{ directory_scripts_devtools }}/sonar/" ./addVariablesConfig.sh
-  become: yes
-  when:  install_sonar
-
-- name: reset ssh connection to allow user changes to affect sysctl changes
-  meta: reset_connection
-  when: install_sonar
-
-- name: Remove addVariablesConfig.sh file
-  file:
-    state: absent
-    path: "{{directory_scripts_devtools}}/sonar/addVariablesConfig.sh"
-  become: yes
-  when:  install_sonar
-
-- name: Execute docker-compose sonar
-  command: chdir="{{ directory_scripts_devtools }}/sonar/" docker-compose up -d
-  when: install_sonar
-
-- name: Upload sonar.conf final public
-  template:
-    src: "templates/sonar.conf.j2"
-    dest: "{{directory_deploy_proxy}}/data/nginx/sonar.conf"
-    owner: "{{ansible_ssh_user}}"
-    group: "{{ansible_ssh_user}}"
-    mode: '0644'
-  when: install_sonar
-
-- name: Restart nginx
-  command: "docker restart nginx"
-  when: install_sonar
-
-
-
+- name: Deploy sonar
+  ansible.builtin.include_tasks: "{{ role_path }}/../webtools_common/tasks/deploy_service.yml"
+  vars:
+    svc_name: sonar
+    svc_scripts_dir: "{{ directory_scripts_devtools }}"
+    svc_dirs:
+      # uid/gid 1000 is the sonarqube user inside the image
+      - { path: "{{ directory_volumes_devtools }}/sonar/extensions", owner: 1000 }
+      - { path: "{{ directory_volumes_devtools }}/sonar/logs", owner: 1000 }
+      - { path: "{{ directory_volumes_devtools }}/sonar/data", owner: 1000 }
+      # PostgreSQL fixes the ownership itself when the container starts as root
+      - "{{ directory_volumes_devtools }}/sonar/postgres"
+  when: install_sonar | bool

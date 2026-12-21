@@ -1,0 +1,13 @@
+---
+backup_directory: /opt/backups
+backup_script_dir: "{{ root_directory_deploy }}/backup"
+backup_retention_days: 7
+# Stop the containers of a service while its files are archived. Gives a
+# consistent copy of Jenkins, Nexus and the mail server at the price of a short downtime.
+backup_stop_containers: false
+# Copy every backup to this rsync target (user@host:/path). Empty = disabled.
+backup_rsync_target: ""
+backup_cron_hour: 3
+backup_cron_minute: 30
+# Run the script now (backup.yml and update.yml set it).
+backup_run_now: false

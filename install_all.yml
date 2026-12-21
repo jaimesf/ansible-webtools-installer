@@ -1,14 +1,19 @@
 ---
-- hosts: all
+- name: Install all the web tools
+  hosts: all
+  force_handlers: true
   vars_files:
     - global_vars.yml
+  vars:
+    webtools_scope: all
   roles:
+    - role: firewall
+      when: firewall_enabled | bool
     - role: checkdocker
-    - role: checkdomainscloud
-    - role: checkdomainsdevtools
+      when: webtools_manage_containers | bool
+    - role: checkdomains
     - role: proxy
-    - role: proxycloud
-    - role: proxydevtools
+    - role: proxyvhosts
     - role: openldap
     - role: email
     - role: collabora
@@ -19,4 +24,4 @@
     - role: nexus
     - role: sonar
     - role: showadminpasswords
-
+    - role: backup

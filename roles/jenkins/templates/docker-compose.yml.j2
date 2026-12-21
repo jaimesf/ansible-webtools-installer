@@ -1,19 +1,22 @@
-version: '3' 
-
 services:
   jenkins:
-    image: 'jenkins-devtools:latest'
-    build: .
+    image: 'jenkins-devtools:{{ jenkins_base_image | regex_replace("^.*:", "") }}'
+    build:
+      context: .
+      args:
+        JENKINS_BASE_IMAGE: {{ jenkins_base_image }}
     container_name: jenkins
     restart: unless-stopped
-    hostname: {{jenkins_domain}}
+    hostname: {{ jenkins_domain }}
+{% if jenkins_agent_port_published | bool %}
     ports:
       - '50000:50000'
+{% endif %}
     volumes:
-      - {{directory_volumes_devtools}}/jenkins:/var/jenkins_home
+      - {{ directory_volumes_devtools }}/jenkins:/var/jenkins_home
       - /etc/localtime:/etc/localtime:ro
 
 networks:
   default:
-    external:
-      name: proxy_network
+    name: proxy_network
+    external: true
