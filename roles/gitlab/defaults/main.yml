@@ -1,0 +1,10 @@
+---
+# GitLab needs the required upgrade stops: do not skip versions. The
+# gitlab_rails['nginx'] keys used in the compose file need GitLab 19.2 or later
+# (use nginx[...] for older images).
+gitlab_image: "gitlab/gitlab-ce:19.7.0-ce.0"
+gitlab_ssh_port: 8022
+gitlab_shm_size: 256m
+# Extra trusted proxies. The subnet of proxy_network is always added.
+gitlab_trusted_proxies:
+  - 127.0.0.1

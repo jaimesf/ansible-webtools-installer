@@ -1,0 +1,2 @@
+---
+nexus_image: "sonatype/nexus3:3.99.2"

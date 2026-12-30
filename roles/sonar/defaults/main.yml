@@ -1,0 +1,17 @@
+---
+sonar_image: "sonarqube:26.12.0.136340-community"
+# SonarQube 26.x supports PostgreSQL 15 to 17. A PostgreSQL major version
+# cannot be changed in place: dump and restore the database first.
+sonar_postgres_image: "postgres:17"
+
+# Host requirements (https://docs.sonarsource.com/sonarqube-server/server-installation/pre-installation/linux)
+sonar_vm_max_map_count: 524288
+sonar_fs_file_max: 131072
+sonar_nofile: 131072
+sonar_nproc: 8192
+
+sonar_limits:
+  - { type: soft, item: nofile, value: "{{ sonar_nofile }}" }
+  - { type: hard, item: nofile, value: "{{ sonar_nofile }}" }
+  - { type: soft, item: nproc, value: "{{ sonar_nproc }}" }
+  - { type: hard, item: nproc, value: "{{ sonar_nproc }}" }

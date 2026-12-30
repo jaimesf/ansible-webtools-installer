@@ -1,0 +1,32 @@
+---
+- name: Prepare the controller (self-signed test certificates)
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - cert_dirs.yml
+  tasks:
+    - name: Generate a self-signed certificate
+      ansible.builtin.command:
+        cmd: >-
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=webtools-test
+          -keyout {{ playbook_dir }}/../../{{ item }}/privkey.pem
+          -out {{ playbook_dir }}/../../{{ item }}/cert.pem
+        creates: "{{ playbook_dir }}/../../{{ item }}/privkey.pem"
+      loop: "{{ cert_dirs }}"
+
+    - name: Use the certificate as its own chain
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../{{ item }}/cert.pem"
+        dest: "{{ playbook_dir }}/../../{{ item }}/chain.pem"
+        mode: "0644"
+      loop: "{{ cert_dirs }}"
+
+- name: Prepare the instance
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Install the packages the roles expect
+      ansible.builtin.apt:
+        name: [cron, openssl, python3-cryptography]
+        update_cache: true

@@ -23,8 +23,13 @@ Automated Ansible-based installer for a complete self-hosted web toolset. Deploy
 - [Hosts](#hosts)
 - [Playbooks and Scripts](#playbooks-and-scripts)
 - [Roles](#roles)
+- [Updating](#updating)
+- [Backup and restore](#backup-and-restore)
+- [Firewall](#firewall)
+- [Upgrading from a previous version of this project](#upgrading-from-a-previous-version-of-this-project)
 - [Post-Installation Access](#post-installation-access)
 - [Troubleshooting](#troubleshooting)
+- [Development and tests](#development-and-tests)
 - [Contributing](#contributing)
 
 ---
@@ -61,7 +66,7 @@ Three installer modes are available:
 - **Reverse proxy** via [Nginx](https://www.nginx.com/) — single entry point for all services.
 - **Automatic HTTPS** via [Let's Encrypt](https://letsencrypt.org/) with auto-renewal, or bring your own certificates.
 - **Fully unattended deployment** via [Ansible](https://www.ansible.com/).
-- **Docker-based services** for simple installation, isolation, and future updates.
+- **Docker-based services** pinned to explicit versions, with a safe update playbook (backup first) and a backup script.
 
 ---
 
@@ -80,15 +85,15 @@ Three installer modes are available:
 ### Software
 
 **On the target server:**
-- Debian 10+ or Ubuntu Server LTS
+- Debian 11+ or Ubuntu Server 22.04+ LTS (Docker Engine, the Compose v2 plugin and Python 3 are installed by the installer)
 - SSH server running
 - `root` user or a user with `sudo` permissions
 
 **On your local machine (where you run the installer):**
-- [Ansible](https://docs.ansible.com/ansible/latest/installation_guide/intro_installation.html) 2.9+
-- The `community.docker` Ansible collection:
+- [Ansible](https://docs.ansible.com/ansible/latest/installation_guide/intro_installation.html) (ansible-core 2.16+)
+- The Ansible collections used by the roles (`community.docker` 3.6+, `community.general`, `community.crypto`, `ansible.posix`):
   ```bash
-  ansible-galaxy collection install community.docker
+  ansible-galaxy collection install -r requirements.yml
   ```
 
 ### Network
@@ -107,6 +112,8 @@ The target server needs outbound internet access. For external access, the follo
 | 993 | IMAPS | E-mail |
 | 995 | POP3S | E-mail |
 | 636 | LDAPS | OpenLDAP |
+| 8022 | SSH | GitLab Git over SSH (`gitlab_ssh_port`) |
+| 50000 | TCP | Jenkins inbound agents (only if `jenkins_agent_port_published: true`) |
 
 ### DNS
 
@@ -128,11 +135,12 @@ All subdomain names are configurable via Ansible variables. The defaults below a
 
 ## Quick Start
 
+0. **Install the Ansible collections**: `ansible-galaxy collection install -r requirements.yml`.
 1. **Configure DNS** as described [above](#dns).
 2. **Forward ports** if the server is behind NAT — see [Network](#network).
 3. **Edit `hosts.cfg`** with your server's IP and credentials — see [Hosts](#hosts).
 4. **Edit `global_vars.yml`**: set at least `root_domain` and `email_certbot`.
-5. **Set service passwords** in the per-role `vars/main.yml` files — see [Per-role variables](#per-role-variables).
+5. **Set service passwords** in the per-role `defaults/main.yml` files (or override them in `global_vars.yml`) — see [Per-role variables](#per-role-variables).
 6. **Run the installer**:
    ```bash
    ./install_cloud.sh      # cloud tools only
@@ -151,6 +159,9 @@ The main configuration file. Located at the project root.
 | Variable | Description | Required | Default |
 |----------|-------------|----------|---------|
 | `public_server` | Use Let's Encrypt for HTTPS and validate DNS. Set to `False` to use [manual certificates](#manual-certificates). | No | `True` |
+| `webtools_manage_containers` | Start/restart the containers. `False` only renders the configuration files (review or test without Docker). | No | `True` |
+| `firewall_enabled` | Install and configure UFW on the host. See [Firewall](#firewall). | No | `False` |
+| `backup_cron_enabled` | Schedule the daily backup. See [Backup and restore](#backup-and-restore). | No | `False` |
 | `install_proxy_base` | Install the Nginx proxy base. **Must be `True` on first installation.** | No | `True` |
 | `install_root` | Create the root domain HTTPS cert and Nginx vhost. | No | `True` |
 | `install_nextcloud` | Install Nextcloud. | No | `True` |
@@ -184,38 +195,48 @@ The main configuration file. Located at the project root.
 
 ### Per-role variables
 
-These files contain secrets that **must** be changed before installation:
+Every role has a `defaults/main.yml`. Any variable can be overridden in `global_vars.yml` or with `-e`.
 
-#### `roles/openldap/vars/main.yml`
+**Passwords and secrets** — they **must** be changed before installation:
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `initial_openldap_admin_password` | OpenLDAP admin password | `changemenow` |
-| `openldap_organisation_name` | Organisation name in the LDAP directory | `organisation` |
+| File | Variable | Default |
+|------|----------|---------|
+| `roles/openldap/defaults/main.yml` | `initial_openldap_admin_password` | `changemenow` |
+| `roles/nextcloud/defaults/main.yml` | `initial_nextcloud_admin_password` | `changemenow` |
+| `roles/collabora/defaults/main.yml` | `secret_collabora` | `longsecretfornoonefigureout` |
+| `roles/onlyoffice/defaults/main.yml` | `secret_onlyoffice` | `longsecretfornoonefigureout` |
 
-#### `roles/collabora/vars/main.yml`
+The database passwords of Nextcloud (MariaDB) and SonarQube (PostgreSQL) are still fixed in their `docker-compose.yml.j2` templates.
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `secret_collabora` | Collabora admin secret | `longsecretfornoonefigureout` |
+**Image versions** — all images are pinned (no `latest`). To update a service, change its variable and run [`update.sh`](#updating):
 
-#### `roles/onlyoffice/vars/main.yml`
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `nextcloud_image` | `nextcloud:35-apache` | Nextcloud cannot skip major versions: bump one major at a time. |
+| `nextcloud_mariadb_image` | `mariadb:11.8` | Nextcloud supports MariaDB 10.11, 11.4, 11.8, 12.3 and 13.2. |
+| `nextcloud_redis_image` | `redis:8.6-alpine` | |
+| `onlyoffice_image` | `onlyoffice/documentserver:9.3.0.1` | |
+| `collabora_image` | `collabora/code:26.04.7.1.1` | |
+| `email_image` | `analogic/poste.io:2.5.29` | |
+| `openldap_image`, `openldap_admin_image` | `osixia/openldap:1.5.0`, `osixia/phpldapadmin:0.9.0` | |
+| `gitlab_image` | `gitlab/gitlab-ce:19.7.0-ce.0` | GitLab has required upgrade stops: do not skip versions. |
+| `jenkins_base_image` | `jenkins/jenkins:2.580.3-lts-jdk21` | A local image with Ansible is built on top of it. |
+| `nexus_image` | `sonatype/nexus3:3.99.2` | |
+| `sonar_image`, `sonar_postgres_image` | `sonarqube:26.12.0.136340-community`, `postgres:17` | A PostgreSQL major version cannot be changed in place. |
+| `proxy_nginx_image`, `proxy_certbot_image` | `nginx:1.31-alpine`, `certbot/certbot:v5.12.1` | |
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `secret_onlyoffice` | OnlyOffice JWT secret | `longsecretfornoonefigureout` |
+> **Existing servers:** these defaults suit a new installation. If the server already runs other versions, set the variables to what is running (`docker ps`) *before* the first run, and plan upgrades on purpose. In particular `mariadb:10.3` (the previous default) is no longer supported by Nextcloud, and moving to a supported MariaDB needs a dump/restore or the MariaDB upgrade path.
 
-#### `roles/nextcloud/vars/main.yml`
+**Other variables**
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `initial_nextcloud_admin_password` | Nextcloud admin password | `changemenow` |
-
-#### `roles/checkdocker/vars/main.yml`
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `docker_compose_version` | Docker Compose version to install | `1.25.4` |
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `gitlab_ssh_port` | `8022` | Host port for Git over SSH. |
+| `gitlab_shm_size` | `256m` | `/dev/shm` size of the GitLab container (required by Prometheus). |
+| `gitlab_trusted_proxies`, `nextcloud_trusted_proxies` | `[127.0.0.1]` | Extra trusted proxies. The subnet of `proxy_network` (where Nginx connects from) is always added. |
+| `jenkins_agent_port_published` | `true` | Publish port 50000 for inbound agents. |
+| `sonar_vm_max_map_count`, `sonar_fs_file_max`, `sonar_nofile`, `sonar_nproc` | `524288`, `131072`, `131072`, `8192` | Host limits required by SonarQube (applied with `sysctl` and `limits.d`). |
+| `checkdomains_dns_server` | `8.8.8.8` | DNS server used to check the domains. |
 
 ---
 
@@ -244,15 +265,15 @@ Certificate directories:
 | Directory | Service |
 |-----------|---------|
 | `roles/proxy/files/root_certs/` | Root domain (`yourdomain.com`) — only needed if `install_root: True` |
-| `roles/proxycloud/files/cloud_certs/` | Nextcloud (`cloud.yourdomain.com`) |
-| `roles/proxycloud/files/collabora_certs/` | Collabora (`collabora.yourdomain.com`) |
-| `roles/proxycloud/files/onlyoffice_certs/` | OnlyOffice (`onlyoffice.yourdomain.com`) |
-| `roles/proxycloud/files/mail_certs/` | E-mail server (`mail.yourdomain.com`) |
-| `roles/proxycloud/files/ldap_certs/` | OpenLDAP (`ldap.yourdomain.com`) |
-| `roles/proxydevtools/files/gitlab_certs/` | GitLab (`gitlab.yourdomain.com`) |
-| `roles/proxydevtools/files/jenkins_certs/` | Jenkins (`jenkins.yourdomain.com`) |
-| `roles/proxydevtools/files/nexus_certs/` | Nexus (`nexus.yourdomain.com`) |
-| `roles/proxydevtools/files/sonar_certs/` | SonarQube (`sonar.yourdomain.com`) |
+| `roles/proxyvhosts/files/cloud_certs/` | Nextcloud (`cloud.yourdomain.com`) |
+| `roles/proxyvhosts/files/collabora_certs/` | Collabora (`collabora.yourdomain.com`) |
+| `roles/proxyvhosts/files/onlyoffice_certs/` | OnlyOffice (`onlyoffice.yourdomain.com`) |
+| `roles/proxyvhosts/files/mail_certs/` | E-mail server (`mail.yourdomain.com`) |
+| `roles/proxyvhosts/files/ldap_certs/` | OpenLDAP (`ldap.yourdomain.com`) |
+| `roles/proxyvhosts/files/gitlab_certs/` | GitLab (`gitlab.yourdomain.com`) |
+| `roles/proxyvhosts/files/jenkins_certs/` | Jenkins (`jenkins.yourdomain.com`) |
+| `roles/proxyvhosts/files/nexus_certs/` | Nexus (`nexus.yourdomain.com`) |
+| `roles/proxyvhosts/files/sonar_certs/` | SonarQube (`sonar.yourdomain.com`) |
 
 ---
 
@@ -267,44 +288,107 @@ Edit `hosts.cfg` to point the installer at your target server. The file uses sta
 
 - If the user is `root`, `ansible_become_pass` is not required.
 - If the user is non-root, it must have `sudo` privileges and `ansible_become_pass` must be set.
-- SSH key authentication is also supported — omit `ansible_ssh_pass` and ensure your key is in the server's `authorized_keys`.
+- SSH key authentication is supported (recommended) — omit `ansible_ssh_pass` and use `ansible_ssh_private_key_file`, for example:
+  ```ini
+  10.0.0.12  ansible_user=myuser  ansible_ssh_private_key_file=~/.ssh/id_ed25519
+  ```
 
 ---
 
 ## Playbooks and Scripts
 
-Each installer script is a thin wrapper that calls `ansible-playbook` against the corresponding playbook:
+Each script is a thin wrapper around `ansible-playbook`. Extra arguments are passed through (`./install_all.sh --check`, `-e key=value`, `--tags`...).
 
-| Script | Playbook | Installs |
-|--------|----------|---------|
-| `install_cloud.sh` | `install_cloud.yml` | Cloud services (Nextcloud, OnlyOffice, Collabora, e-mail, OpenLDAP) |
-| `install_devtools.sh` | `install_devtools.yml` | Dev tools (GitLab, Jenkins, Nexus, SonarQube) |
-| `install_all.sh` | `install_all.yml` | All cloud and dev tool services |
+| Script | Playbook | What it does |
+|--------|----------|--------------|
+| `install_cloud.sh` | `install_cloud.yml` | Installs the cloud services (Nextcloud, OnlyOffice, Collabora, e-mail, OpenLDAP) |
+| `install_devtools.sh` | `install_devtools.yml` | Installs the dev tools (GitLab, Jenkins, Nexus, SonarQube) |
+| `install_all.sh` | `install_all.yml` | Installs everything |
+| `update.sh` | `update.yml` | Backs up, then applies the configured image versions — see [Updating](#updating) |
+| `backup.sh` | `backup.yml` | Runs a backup now — see [Backup and restore](#backup-and-restore) |
 
-Playbooks are standard [Ansible playbooks](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_intro.html) composed of [roles](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_reuse_roles.html) executed in sequence.
+Playbooks are standard [Ansible playbooks](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_intro.html) composed of [roles](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_reuse_roles.html). The list of services (domain, group, certificate directory) lives in `group_vars/all/services.yml`; the DNS check, the certificates and the backup are generated from it.
 
 ---
 
 ## Roles
 
-| Role | Description | Included in |
-|------|-------------|------------|
-| `checkdocker` | Installs Docker and dependencies on the target host. | All playbooks |
-| `checkdomainscloud` | Validates that cloud subdomains resolve to the server's public IP. Active only when `public_server: True`. | `install_cloud`, `install_all` |
-| `checkdomainsdevtools` | Validates that dev tool subdomains resolve to the server's public IP. Active only when `public_server: True`. | `install_devtools`, `install_all` |
-| `proxy` | Installs the Nginx reverse proxy base (if `install_proxy_base: True`) and the root HTTPS vhost (if `install_root: True`). | All playbooks |
-| `proxycloud` | Configures Nginx vhosts and HTTPS certificates for cloud services. | `install_cloud`, `install_all` |
-| `proxydevtools` | Configures Nginx vhosts and HTTPS certificates for dev tool services. | `install_devtools`, `install_all` |
-| `email` | Installs the Poste.io e-mail server (if `install_email: True`). | `install_cloud`, `install_all` |
-| `collabora` | Installs Collabora Online (if `install_collabora: True`). | `install_cloud`, `install_all` |
-| `onlyoffice` | Installs OnlyOffice Document Server (if `install_onlyoffice: True`). | `install_cloud`, `install_all` |
-| `nextcloud` | Installs Nextcloud (if `install_nextcloud: True`). | `install_cloud`, `install_all` |
-| `openldap` | Installs OpenLDAP (if `install_ldap: True`). | `install_cloud`, `install_all` |
-| `gitlab` | Installs GitLab CE (if `install_gitlab: True`). | `install_devtools`, `install_all` |
-| `jenkins` | Installs Jenkins (if `install_jenkins: True`). | `install_devtools`, `install_all` |
-| `nexus` | Installs Nexus Repository Manager (if `install_nexus: True`). | `install_devtools`, `install_all` |
-| `sonar` | Installs SonarQube Community Edition (if `install_sonar: True`). | `install_devtools`, `install_all` |
-| `showadminpasswords` | Displays the auto-generated admin passwords for Jenkins and Nexus at the end of the run. | `install_devtools`, `install_all` |
+| Role | Description |
+|------|-------------|
+| `firewall` | Optional UFW firewall (`firewall_enabled: True`). |
+| `checkdocker` | Installs Docker Engine, the Compose v2 plugin and the Python Docker SDK. |
+| `checkdomains` | Checks that every enabled domain (and the MX record) points to the public IP of the server. Only when `public_server: True`. |
+| `proxy` | Nginx reverse proxy base (if `install_proxy_base: True`) and root HTTPS vhost (if `install_root: True`). |
+| `proxyvhosts` | HTTPS certificates (Let's Encrypt or manual) for every enabled service. |
+| `openldap`, `email`, `collabora`, `onlyoffice`, `nextcloud` | Cloud services (each enabled with its `install_*` variable). |
+| `gitlab`, `jenkins`, `nexus`, `sonar` | Dev tools (each enabled with its `install_*` variable). |
+| `showadminpasswords` | Shows the initial admin passwords of Jenkins and Nexus. |
+| `backup` | Installs the backup script and (optionally) its cron job. |
+| `webtools_common` | Task files shared by the service roles (compose deployment, certificates, waits). Not applied directly. |
+
+---
+
+## Updating
+
+1. Change the image variable(s) in `global_vars.yml` (see [Per-role variables](#per-role-variables)) — respect each product's upgrade path.
+2. Run `./update.sh`. It takes a [backup](#backup-and-restore) first (skip it with `-e update_skip_backup=true`), regenerates the configuration, pulls the new images, recreates the containers and waits until they are healthy.
+
+Do not use `docker compose down -v` or remove images by hand: the playbook handles it.
+
+---
+
+## Backup and restore
+
+`backup.sh` (or `backup_cron_enabled: True` for a daily run at 03:30) writes to `/opt/backups/<date>/`, keeps 7 days (`backup_retention_days`) and can copy to another host with `backup_rsync_target`.
+
+| Service | What is saved |
+|---------|---------------|
+| All | `proxy-certs.tar.gz` (certificates) |
+| Nextcloud | database dump + `nextcloud-files.tar.gz` (config, data, apps), in maintenance mode while it runs |
+| GitLab | native `gitlab-backup` + `gitlab-config.tar.gz` (contains `gitlab-secrets.json`) |
+| SonarQube | PostgreSQL dump + extensions |
+| OpenLDAP | LDIF of config and data |
+| Jenkins, Nexus, e-mail | archive of the data directory |
+
+Set `backup_stop_containers: True` to stop Jenkins, Nexus and the mail server while their data is archived (consistent copy, short downtime). Otherwise those archives are taken while running. For Nexus, also schedule its built-in database export task.
+
+**Restore** (manual, with the service stopped; adapt paths to `/opt/...`):
+
+```bash
+# Nextcloud: restore files, then the database
+tar -xzf nextcloud-files.tar.gz -C /opt/cloud/dockervolumes/nextcloud
+gunzip -c nextcloud-db.sql.gz | docker exec -i nextcloud-mariadb sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" nextcloud'
+# GitLab: put gitlab-config.tar.gz back, copy the .tar into the backups dir, then
+docker exec -it gitlab gitlab-backup restore BACKUP=<timestamp>
+# SonarQube
+gunzip -c sonar-db.sql.gz | docker exec -i postgres_sonar psql -U sonar sonar
+# Jenkins / Nexus / e-mail
+tar -xzf jenkins.tar.gz -C /opt/devtools/dockervolumes
+```
+
+Test a restore on another server before you need it.
+
+---
+
+## Firewall
+
+`firewall_enabled: True` installs UFW, allows SSH (`ansible_port`, default 22), 80, 443 and the ports of the enabled services, and denies the rest of the incoming traffic.
+
+> **Docker limitation:** Docker publishes container ports with its own iptables rules, which UFW does not filter. The firewall protects the host itself; to close a published port (for example Jenkins agents) set `jenkins_agent_port_published: False` or use a network firewall in front of the server.
+
+---
+
+## Upgrading from a previous version of this project
+
+- **Collections and Docker Compose v2:** run `ansible-galaxy collection install -r requirements.yml`. The playbooks install the Compose v2 plugin; the old `docker-compose` binary is left in place but no longer used.
+- **Renamed roles:** `checkdomainscloud`/`checkdomainsdevtools` → `checkdomains`; `proxycloud`/`proxydevtools` → `proxyvhosts`. **Manual certificates** must be moved to `roles/proxyvhosts/files/<service>_certs/`.
+- **Role variables moved** from `vars/main.yml` to `defaults/main.yml` (same names).
+- **Image versions:** see the warning in [Per-role variables](#per-role-variables).
+- **Nexus:** the compose service was wrongly named `jenkins`. It is now `nexus` and the old container is removed as an orphan on the next run.
+- **Nextcloud:** the proxy settings are applied with `occ` instead of editing `config.php`; Redis now uses the official image (cache only, nothing to migrate).
+- **GitLab:** the `nginx[...]` keys became `gitlab_rails['nginx'][...]`, and the wrong `X-Forwarded-Proto => "http"` header override was removed.
+- **Update scripts:** the per-service `update*.sh` scripts were replaced by `update.yml`.
+- **Directories:** volumes are no longer created with mode `0777`, and `recurse` no longer re-applies permissions to existing data on each run.
 
 ---
 
@@ -345,9 +429,9 @@ Accept the fingerprint, then re-run the installer.
 - Verify the required ports (80 and 443) are reachable from the internet.
 - Check that the `email_certbot` variable is set to a valid e-mail address.
 
-**Domain validation fails (`checkdomainscloud` / `checkdomainsdevtools`)**
+**Domain validation fails (`checkdomains`)**
 
-The installer checks that each subdomain resolves to the server's public IP. If it does not, the playbook will abort early. Confirm DNS propagation with:
+The installer checks that each subdomain resolves to the server's public IP and lists every domain that does not. The playbook aborts before changing anything. Confirm DNS propagation with:
 ```bash
 dig cloud.yourdomain.com
 ```
@@ -358,6 +442,20 @@ Check that the Nginx proxy container is running on the server:
 ```bash
 docker ps | grep nginx
 ```
+
+---
+
+## Development and tests
+
+```bash
+pip install -r requirements-dev.txt
+ansible-galaxy collection install -r requirements.yml
+make lint     # yamllint + ansible-lint (production profile)
+make syntax   # --syntax-check of every playbook
+make test     # Molecule: renders every role in a Debian container (needs Docker)
+```
+
+The Molecule scenario (`molecule/default`) runs `install_all.yml` with `webtools_manage_containers: False`, so no service container is started: it checks that the playbooks converge, that a second run changes nothing, and that the generated compose files, Nginx virtual hosts, certificates and backup script are correct. It does **not** start the real services or request Let's Encrypt certificates. The same checks run in GitHub Actions (`.github/workflows/ci.yml`).
 
 ---
 

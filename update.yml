@@ -1,0 +1,49 @@
+---
+# Update the web tools. Bump the image versions (see README) and run:
+#   ./update.sh            (takes a backup first)
+#   ./update.sh -e update_skip_backup=true
+- name: Update the web tools
+  hosts: all
+  force_handlers: true
+  vars_files:
+    - global_vars.yml
+  vars:
+    webtools_scope: all
+    webtools_pull_policy: always
+    webtools_build_policy: always
+    backup_run_now: true
+  pre_tasks:
+    - name: Back up everything before updating
+      ansible.builtin.include_role:
+        name: backup
+      when: not (update_skip_backup | default(false) | bool)
+  roles:
+    - role: proxy
+    - role: proxyvhosts
+    - role: openldap
+    - role: email
+    - role: collabora
+    - role: onlyoffice
+    - role: nextcloud
+    - role: gitlab
+    - role: jenkins
+    - role: nexus
+    - role: sonar
+  post_tasks:
+    - name: Wait until the updated containers are healthy
+      ansible.builtin.include_tasks: roles/webtools_common/tasks/wait_container.yml
+      vars:
+        wait_container: "{{ item.name }}"
+        wait_container_retries: 120
+        wait_container_delay: 10
+      loop: "{{ webtools_active_services }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: webtools_manage_containers | bool
+
+    - name: Remove the dangling images left by the update
+      community.docker.docker_prune:
+        images: true
+        images_filters:
+          dangling: true
+      when: webtools_manage_containers | bool

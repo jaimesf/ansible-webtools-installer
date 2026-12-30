@@ -1,0 +1,12 @@
+---
+galaxy_info:
+  author: webtools
+  description: Task files shared by the service roles (not meant to be applied directly)
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Debian
+      versions: [all]
+    - name: Ubuntu
+      versions: [all]
+dependencies: []

@@ -1,0 +1,31 @@
+---
+- name: "Install the certificate supplied by the user - {{ svc.name }}"
+  ansible.builtin.include_tasks: "{{ role_path }}/../webtools_common/tasks/manual_cert.yml"
+  vars:
+    cert_domain: "{{ svc.domain }}"
+    cert_src: "{{ svc.certs_dir }}"
+    cert_layout: "{{ svc.cert_layout }}"
+  when: not (public_server | bool)
+
+- name: "Get a Let's Encrypt certificate - {{ svc.name }}"
+  when: public_server | bool and webtools_manage_containers | bool
+  block:
+    - name: "Check if the certificate already exists - {{ svc.name }}"
+      ansible.builtin.stat:
+        path: "{{ directory_deploy_proxy }}/data/certbot/conf/live/{{ svc.domain }}"
+      register: proxyvhosts_cert
+
+    - name: "Upload the HTTP virtual host (needed for the challenge) - {{ svc.name }}"
+      ansible.builtin.template:
+        src: vhost-nohttps.conf.j2
+        dest: "{{ directory_deploy_proxy }}/data/nginx/{{ svc.name }}.conf"
+        owner: "{{ webtools_owner }}"
+        group: "{{ webtools_owner }}"
+        mode: "0644"
+      when: not proxyvhosts_cert.stat.exists
+
+    - name: "Request the certificate - {{ svc.name }}"
+      ansible.builtin.include_tasks: "{{ role_path }}/../webtools_common/tasks/letsencrypt_domain.yml"
+      vars:
+        cert_domain: "{{ svc.domain }}"
+      when: not proxyvhosts_cert.stat.exists

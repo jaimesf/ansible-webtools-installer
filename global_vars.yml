@@ -91,3 +91,13 @@ directory_scripts_devtools: "{{directory_deploy_devtools}}/dockerscripts"
 
 # Installation directory proxy
 directory_deploy_proxy: "{{root_directory_deploy}}/proxy"
+
+# Start/restart the containers. Set to False to only render the configuration
+# files (useful to review them or to test the roles without Docker).
+webtools_manage_containers: True
+
+# Install and configure a UFW firewall on the host (opt-in, see README).
+firewall_enabled: False
+
+# Install a daily cron job that runs the backup script (see README).
+backup_cron_enabled: False

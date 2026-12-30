@@ -1,0 +1,6 @@
+---
+initial_openldap_admin_password: changemenow
+openldap_organisation_name: organisation
+
+openldap_image: "osixia/openldap:1.5.0"
+openldap_admin_image: "osixia/phpldapadmin:0.9.0"

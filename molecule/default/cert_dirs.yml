@@ -1,0 +1,12 @@
+---
+cert_dirs:
+  - roles/proxy/files/root_certs
+  - roles/proxyvhosts/files/cloud_certs
+  - roles/proxyvhosts/files/mail_certs
+  - roles/proxyvhosts/files/ldap_certs
+  - roles/proxyvhosts/files/collabora_certs
+  - roles/proxyvhosts/files/onlyoffice_certs
+  - roles/proxyvhosts/files/gitlab_certs
+  - roles/proxyvhosts/files/jenkins_certs
+  - roles/proxyvhosts/files/nexus_certs
+  - roles/proxyvhosts/files/sonar_certs

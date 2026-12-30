@@ -1,0 +1,35 @@
+---
+# UFW protects the services of the host itself (SSH...). Docker publishes
+# container ports through its own iptables rules, which UFW does not filter:
+# a published port stays reachable even if it is not allowed here.
+- name: Install UFW
+  ansible.builtin.apt:
+    name: ufw
+    update_cache: true
+    cache_valid_time: 3600
+  become: true
+
+- name: Allow the ports used by the enabled services
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop: "{{ firewall_tcp_ports | unique }}"
+  become: true
+
+- name: Deny incoming traffic by default
+  community.general.ufw:
+    default: deny
+    direction: incoming
+  become: true
+
+- name: Allow outgoing traffic by default
+  community.general.ufw:
+    default: allow
+    direction: outgoing
+  become: true
+
+- name: Enable UFW
+  community.general.ufw:
+    state: enabled
+  become: true

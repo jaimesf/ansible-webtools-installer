@@ -1,9 +1,7 @@
-version: '3' 
-
 services:
   ldap:
     container_name: ldap
-    image: osixia/openldap
+    image: {{ openldap_image }}
     restart: unless-stopped
     volumes:
       - {{directory_volumes_cloud}}/ldap/lib:/var/lib/ldap
@@ -23,7 +21,7 @@ services:
 
   ldap-admin:
     container_name: ldap-admin
-    image: osixia/phpldapadmin:latest
+    image: {{ openldap_admin_image }}
     hostname: {{ldap_domain}}
     restart: unless-stopped
     environment:
@@ -33,6 +31,6 @@ services:
 
 networks:
   default:
-    external:
-      name: proxy_network
+    name: proxy_network
+    external: true
 

@@ -1,0 +1,10 @@
+---
+- name: Back up the web tools now
+  hosts: all
+  vars_files:
+    - global_vars.yml
+  vars:
+    webtools_scope: all
+    backup_run_now: true
+  roles:
+    - role: backup

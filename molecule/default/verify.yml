@@ -1,0 +1,133 @@
+---
+- name: Verify the rendered configuration
+  hosts: all
+  gather_facts: false
+  vars:
+    services:
+      - { dir: cloud, name: nextcloud }
+      - { dir: cloud, name: email }
+      - { dir: cloud, name: ldap }
+      - { dir: cloud, name: collabora }
+      - { dir: cloud, name: onlyoffice }
+      - { dir: devtools, name: gitlab }
+      - { dir: devtools, name: jenkins }
+      - { dir: devtools, name: nexus }
+      - { dir: devtools, name: sonar }
+  tasks:
+    - name: Read the compose files
+      ansible.builtin.slurp:
+        src: "/opt/{{ item.dir }}/dockerscripts/{{ item.name }}/docker-compose.yml"
+      loop: "{{ services }}"
+      register: compose
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Every compose file is valid YAML with a service named like the role
+      ansible.builtin.assert:
+        that:
+          - (item.content | b64decode | from_yaml).services[item.item.name] is defined or item.item.name in ['nextcloud', 'ldap', 'sonar']
+          - "'obsolete' not in (item.content | b64decode)"
+          - "'version:' not in (item.content | b64decode)"
+          - "':latest' not in (item.content | b64decode)"
+      loop: "{{ compose.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Read the nginx virtual hosts
+      ansible.builtin.slurp:
+        src: "/opt/proxy/data/nginx/{{ item }}.conf"
+      loop: [root, nextcloud, email, ldap, collabora, onlyoffice, gitlab, jenkins, nexus, sonar]
+      register: vhosts
+
+    - name: Every virtual host serves HTTPS with its certificate
+      ansible.builtin.assert:
+        that:
+          - "'listen 443 ssl' in (item.content | b64decode)"
+          - "'/etc/letsencrypt/' in (item.content | b64decode)"
+      loop: "{{ vhosts.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Read the GitLab compose file
+      ansible.builtin.slurp:
+        src: /opt/devtools/dockerscripts/gitlab/docker-compose.yml
+      register: gitlab
+
+    - name: GitLab is configured behind the proxy with the current keys
+      ansible.builtin.assert:
+        that:
+          - "\"gitlab_rails['nginx']['listen_https'] = false\" in (gitlab.content | b64decode)"
+          - "'proxy_set_headers' not in (gitlab.content | b64decode)"
+          - "'shm_size' in (gitlab.content | b64decode)"
+          - "'8022:22' in (gitlab.content | b64decode)"
+
+    - name: Read the proxy compose file
+      ansible.builtin.slurp:
+        src: /opt/proxy/docker-compose.yml
+      register: proxy
+
+    - name: The proxy has no certbot when certificates are supplied by the user
+      ansible.builtin.assert:
+        that:
+          - "'certbot' not in (proxy.content | b64decode | from_yaml).services"
+          - (proxy.content | b64decode | from_yaml).networks.default.external
+
+    - name: Check the manual certificates were installed
+      ansible.builtin.stat:
+        path: "/opt/proxy/data/certbot/conf/{{ item }}"
+      loop:
+        - live/example.test/fullchain.pem
+        - live/cloud.example.test/privkey.pem
+        - archive/ldap.example.test/fullchain1.pem
+      register: certs
+
+    - name: The certificates exist and the keys are private
+      ansible.builtin.assert:
+        that: item.stat.exists
+      loop: "{{ certs.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Read a fullchain.pem
+      ansible.builtin.slurp:
+        src: /opt/proxy/data/certbot/conf/live/cloud.example.test/fullchain.pem
+      register: fullchain
+
+    - name: The fullchain is cert + chain with real line breaks
+      ansible.builtin.assert:
+        that:
+          - (fullchain.content | b64decode).splitlines() | select('search', 'CERTIFICATE-----.') | list | length == 0
+          - (fullchain.content | b64decode).count('BEGIN CERTIFICATE') == 2
+          - (fullchain.content | b64decode).count('END CERTIFICATE') == 2
+
+    - name: Check the key permissions
+      ansible.builtin.stat:
+        path: /opt/proxy/data/certbot/conf/live/cloud.example.test/privkey.pem
+      register: key
+
+    - name: Private keys are not world readable
+      ansible.builtin.assert:
+        that: key.stat.mode == '0600'
+
+    - name: Check the backup script syntax
+      ansible.builtin.command: bash -n /opt/backup/webtools-backup.sh
+      changed_when: false
+
+    - name: Read the backup script
+      ansible.builtin.slurp:
+        src: /opt/backup/webtools-backup.sh
+      register: backup
+
+    - name: The backup script covers every service
+      ansible.builtin.assert:
+        that: "('backup_' ~ item) in (backup.content | b64decode)"
+      loop: [nextcloud, email, ldap, gitlab, jenkins, nexus, sonar]
+
+    - name: Read the root crontab
+      ansible.builtin.command: crontab -l
+      register: crontab
+      changed_when: false
+
+    - name: The daily backup is scheduled
+      ansible.builtin.assert:
+        that: "'webtools-backup.sh' in crontab.stdout"

@@ -1,0 +1,26 @@
+---
+# Request a Let's Encrypt certificate for cert_domain with the helper script
+# (dummy cert -> start nginx -> real cert), then check it exists.
+- name: "Upload init-letsencrypt.sh - Let's Encrypt {{ cert_domain }}"
+  ansible.builtin.template:
+    src: "{{ role_path }}/../webtools_common/templates/init-letsencrypt.sh.j2"
+    dest: "{{ directory_deploy_proxy }}/init-letsencrypt.sh"
+    owner: "{{ webtools_owner }}"
+    group: "{{ webtools_owner }}"
+    mode: "0755"
+
+- name: "Request the certificate - Let's Encrypt {{ cert_domain }}"
+  ansible.builtin.command:
+    cmd: ./init-letsencrypt.sh
+    chdir: "{{ directory_deploy_proxy }}"
+  changed_when: true
+
+- name: "Check the certificate exists - Let's Encrypt {{ cert_domain }}"
+  ansible.builtin.stat:
+    path: "{{ directory_deploy_proxy }}/data/certbot/conf/live/{{ cert_domain }}"
+  register: letsencrypt_result
+
+- name: "Fail if it was not generated - Let's Encrypt {{ cert_domain }}"
+  ansible.builtin.fail:
+    msg: "Cert for {{ cert_domain }} not generated. Please check logs."
+  when: not letsencrypt_result.stat.exists
